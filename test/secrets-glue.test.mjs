@@ -74,15 +74,13 @@ test('show and off send no notebook prompt and leave the reply intact', async t 
 });
 
 test('only a real generation that requested the notebook may cut its reply', async t => {
-  for (const scenario of ['disabled', 'disabled mid-reply', 'paused mid-reply', 'greeting', 'edit', 'dry run', 'no generation', 'stopped', 'ended']) {
+  for (const scenario of ['disabled', 'disabled mid-reply', 'paused mid-reply', 'greeting', 'edit', 'dry run', 'no generation']) {
     const fake = setup(t, scenario === 'disabled' ? { enabled: false } : {});
     const text = scenario === 'disabled' ? `${PROSE}\n<sable_secrets> Ordinary prose.  ` : reply;
     const type = scenario === 'greeting' ? 'first_message' : scenario === 'edit' ? 'edit' : 'normal';
     if (scenario !== 'no generation') await fake.emit('GENERATION_STARTED', type === 'edit' ? type : 'normal', {}, scenario === 'dry run');
     if (scenario === 'disabled mid-reply') fake.runtime.updateSettings({ enabled: false });
     if (scenario === 'paused mid-reply') fake.runtime.setMode('secrets', 'show');
-    if (scenario === 'stopped') await fake.emit('GENERATION_STOPPED');
-    if (scenario === 'ended') await fake.emit('GENERATION_ENDED');
     const id = fake.add(text, { swipe_id: 0, swipes: [text], extra: { untouched: true } });
     await fake.emit('MESSAGE_RECEIVED', id, type);
     await fake.runtime.idle();
@@ -90,6 +88,21 @@ test('only a real generation that requested the notebook may cut its reply', asy
     assert.deepEqual(fake.ctx.chat[id].swipes, [text], scenario);
     assert.deepEqual(fake.ctx.chat[id].extra, { untouched: true }, scenario);
     assert.equal(fake.runtime.snapshot().entry?.state.secrets, undefined, scenario);
+  }
+});
+
+test('a streamed reply (GENERATION_ENDED first) and the receipt types the host uses still give their notebook', async t => {
+  for (const [started, receipt] of [['normal', 'normal'], ['regenerate', 'normal'], ['continue', 'appendFinal'], ['swipe', 'swipe']]) {
+    const fake = setup(t);
+    let id = await receive(fake, PROSE);
+    await fake.emit('GENERATION_STARTED', started, {}, false);
+    if (started === 'normal') id = fake.add(reply, { swipe_id: 0, swipes: [reply] });
+    else Object.assign(fake.ctx.chat[id], { mes: reply, swipes: [reply] });
+    await fake.emit('GENERATION_ENDED');
+    await fake.emit('MESSAGE_RECEIVED', id, receipt);
+    await fake.runtime.idle();
+    assert.equal(fake.ctx.chat[id].mes, PROSE, `${started}/${receipt}`);
+    assert.equal(fake.runtime.snapshot().entry?.state.secrets?.truths.length, 1, `${started}/${receipt}`);
   }
 });
 
