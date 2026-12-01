@@ -1,8 +1,10 @@
 import { SECTIONS, isSafeKey } from './sections.js';
+import { CAPS } from './merge.js';
 
 const trim = (value, max = 500) => typeof value === 'string' ? value.trim().slice(0, max) : undefined;
+const INVALID_LIST = Symbol();
 
-function sanitize(value, schema) {
+function sanitize(value, schema, options = {}, previous) {
   if (!schema) return undefined;
   if (schema.type === 'string') {
     const result = trim(value, schema.max);
@@ -23,20 +25,26 @@ function sanitize(value, schema) {
   if (schema.type === 'enum') return schema.values.includes(value) ? value : schema.fallback;
   if (schema.type === 'array') {
     if (!Array.isArray(value)) return undefined;
+    const max = options.notebook ? undefined : schema.max;
     if (schema.unique) {
       const seen = new Set(), items = [];
       for (const raw of value) {
-        const item = sanitize(raw, schema.item);
-        if (item === undefined) continue;
+        const item = sanitize(raw, schema.item, options);
+        if (item === undefined || item === INVALID_LIST) continue;
         const key = schema.unique === true ? item : item[schema.unique];
         if (seen.has(key)) continue;
         seen.add(key); items.push(item);
-        if (items.length >= schema.max) break;
+        if (items.length >= max) break;
       }
-      return items;
+      return options.model && value.length && !items.length ? INVALID_LIST : items;
     }
-    const items = value.slice(0, schema.max).map(item => sanitize(item, schema.item)).filter(item => item !== undefined);
-    return items;
+    const saved = Array.isArray(previous) ? new Set(previous.map(item => JSON.stringify(item))) : null;
+    const items = value.slice(0, max).map(item => {
+      const cleaned = sanitize(item, schema.item, options);
+      // The untouched rows already belong to this state; keep their original data.
+      return cleaned !== undefined && saved?.has(JSON.stringify(item)) ? structuredClone(item) : cleaned;
+    }).filter(item => item !== undefined && item !== INVALID_LIST);
+    return options.model && value.length && !items.length ? INVALID_LIST : items;
   }
   if (schema.type === 'changes') {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -53,7 +61,8 @@ function sanitize(value, schema) {
     if (schema.allowUnknown) return structuredClone(value);
     const out = {};
     for (const [key, child] of Object.entries(schema.fields ?? {})) {
-      const cleaned = sanitize(value[key], child);
+      const cleaned = sanitize(value[key], child, options, previous?.[key]);
+      if (cleaned === INVALID_LIST) return INVALID_LIST;
       if (cleaned !== undefined) out[key] = cleaned;
     }
     if (schema.fields?.id && schema.fields?.name) {
@@ -70,6 +79,15 @@ function sanitize(value, schema) {
 /** Validate one section value (model output or a manual edit) with the section's schema; undefined = invalid. */
 export function sanitizeSection(section, value) {
   return sanitize(value, section?.schema);
+}
+
+/** A manual save contains the accumulated state, which can be larger than one model response. */
+export function sanitizeEdit(section, value, previous) {
+  if (section?.id === 'secrets') return sanitize(value, section.schema, { notebook: true }, previous);
+  if (!Object.hasOwn(CAPS, section?.id)) return sanitizeSection(section, value);
+  const max = Math.max(CAPS[section.id], previous?.length ?? 0);
+  const cleaned = sanitize(value, { ...section.schema, max: undefined }, {}, previous);
+  return cleaned?.length > max ? undefined : cleaned;
 }
 
 const OPEN_TAG = /<sable_state\b/i, CLOSE_TAG = /<\/sable_state\s*>/i;
@@ -279,8 +297,8 @@ export function parseStateOutput(input, requestedSections, registry = SECTIONS) 
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('State is not an object');
     for (const id of allowed) {
       if (!(id in raw) || !SECTION_MAP[id]) continue;
-      const cleaned = sanitize(raw[id], SECTION_MAP[id].schema);
-      if (cleaned === undefined) warnings.push(`Invalid section: ${id}`);
+      const cleaned = sanitize(raw[id], SECTION_MAP[id].schema, { model: true });
+      if (cleaned === undefined || cleaned === INVALID_LIST) warnings.push(`Invalid section: ${id}`);
       else sections[id] = cleaned;
     }
     return { ok: true, sections, state: sections, validSections: Object.keys(sections), warnings };

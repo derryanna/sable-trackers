@@ -452,6 +452,14 @@ until the reveal, recorded truths are facts referred to by id; and to the core: 
 `clueFound` matches by exact word or a 4+ letter prefix covering 80 % of the shorter word (the builder's correction, see test/secrets.test.mjs), two words for a multi-word clue.
 Done 18 Oct 2026: 388 tests green (53 core, 10 glue, 8 UI); core and UI built by Sonnet 4.6 agents from the brief, glue and docs by hand.
 
+## Approved defect fixes
+
+- [x] Audit T1 — Gate Story secrets cutting on a generation that received the notebook prompt.
+- [x] Audit T3 — Reindex the tracker ring after swipe deletion.
+- [x] Audit T4 — Preserve accumulated rows during manual edits and notebook reveals.
+- [x] Audit T5 — Keep saved lists when a model list contains only invalid rows.
+- [x] Audit T7 — Skip label scans while Another turn is off and target message events by id.
+
 ## Notes from previous tasks
 (append here)
 - T36: replayed against the 64 real side-model replies of 17 Oct 2026 (kept outside the repository): 21 replies of

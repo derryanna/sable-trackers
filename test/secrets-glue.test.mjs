@@ -7,6 +7,7 @@ import { buildSecretsPrompt } from '../src/digest.js';
 import { buildPrompt } from '../src/prompt.js';
 import { SECTIONS } from '../src/sections.js';
 import { cleanMessage } from '../src/clean.js';
+import { editTruth, revealTruth } from '../src/secrets.js';
 
 // SPEC §36: the story model's notebook arrives as a tail block, is cut from the reply on arrival, kept in the ring entry
 // and sent back as its own prompt. Synthetic lighthouse story: Maren, Tomas, the visitor.
@@ -29,6 +30,7 @@ const BLOCK = [
 ].join('\n');
 const reply = `${PROSE}\n\n${BLOCK}`;
 async function receive(fake, mes, type = 'normal', extra = {}) {
+  await fake.emit('GENERATION_STARTED', type, {}, false);
   const id = fake.add(mes, { swipe_id: 0, swipes: [mes], ...extra });
   await fake.emit('MESSAGE_RECEIVED', id, type);
   await fake.runtime.idle();
@@ -60,14 +62,43 @@ test('the block is cut from mes and swipes, kept in the entry, injected as its o
   assert.equal(fake.calls.prompts.at(-1)[0], 'sable_trackers');
 });
 
-test('show and off cut and keep the block too, but send no notebook prompt', async t => {
+test('show and off send no notebook prompt and leave the reply intact', async t => {
   for (const mode of ['show', 'off']) {
     const fake = setup(t, { sections: { secrets: { mode } } });
     const id = await receive(fake, reply);
-    assert.equal(fake.ctx.chat[id].mes, PROSE);
-    assert.equal(fake.runtime.snapshot().entry.state.secrets.truths[0].text, "Maren cut the boat's rope herself");
+    assert.equal(fake.ctx.chat[id].mes, reply);
+    assert.equal(fake.ctx.chat[id].swipes[0], reply);
+    assert.equal(fake.runtime.snapshot().entry.state.secrets, undefined);
     assert.equal(secretsPrompt(fake), '');
   }
+});
+
+test('only a real generation that requested the notebook may cut its reply', async t => {
+  for (const scenario of ['disabled', 'disabled mid-reply', 'paused mid-reply', 'greeting', 'edit', 'dry run', 'no generation', 'stopped', 'ended']) {
+    const fake = setup(t, scenario === 'disabled' ? { enabled: false } : {});
+    const text = scenario === 'disabled' ? `${PROSE}\n<sable_secrets> Ordinary prose.  ` : reply;
+    const type = scenario === 'greeting' ? 'first_message' : scenario === 'edit' ? 'edit' : 'normal';
+    if (scenario !== 'no generation') await fake.emit('GENERATION_STARTED', type === 'edit' ? type : 'normal', {}, scenario === 'dry run');
+    if (scenario === 'disabled mid-reply') fake.runtime.updateSettings({ enabled: false });
+    if (scenario === 'paused mid-reply') fake.runtime.setMode('secrets', 'show');
+    if (scenario === 'stopped') await fake.emit('GENERATION_STOPPED');
+    if (scenario === 'ended') await fake.emit('GENERATION_ENDED');
+    const id = fake.add(text, { swipe_id: 0, swipes: [text], extra: { untouched: true } });
+    await fake.emit('MESSAGE_RECEIVED', id, type);
+    await fake.runtime.idle();
+    assert.equal(fake.ctx.chat[id].mes, text, scenario);
+    assert.deepEqual(fake.ctx.chat[id].swipes, [text], scenario);
+    assert.deepEqual(fake.ctx.chat[id].extra, { untouched: true }, scenario);
+    assert.equal(fake.runtime.snapshot().entry?.state.secrets, undefined, scenario);
+  }
+});
+
+test('a generation that requested the notebook still cuts an unclosed notebook tail', async t => {
+  const fake = setup(t);
+  const id = await receive(fake, reply.replace('</sable_secrets>', ''));
+  assert.equal(fake.ctx.chat[id].mes, PROSE);
+  assert.deepEqual(fake.ctx.chat[id].swipes, [PROSE]);
+  assert.equal(fake.runtime.snapshot().entry.state.secrets.truths.length, 1);
 });
 
 test('without a side-model profile the notebook is still kept and sent', async t => {
@@ -89,6 +120,7 @@ test('a swipe starts from the notebook before the reply; swiping back shows that
   assert.match(secretsPrompt(fake), /T2 «Tomas hid the chapel key»/);
   // The user swipes: the new reply is based on the state before this message, so T2 is gone and a new T2 appears.
   const swiped = `Tomas burns a letter.\n<sable_secrets>\n+ T2: Tomas forged the will | hidden from: Maren\n</sable_secrets>`;
+  await fake.emit('GENERATION_STARTED', 'swipe', {}, false);
   ctx.chat[id].swipe_id = 1; ctx.chat[id].swipes.push(swiped); ctx.chat[id].mes = swiped;
   await fake.emit('MESSAGE_SWIPED', id);
   await fake.emit('MESSAGE_RECEIVED', id, 'swipe'); await runtime.idle();
@@ -120,12 +152,32 @@ test('a continue re-cuts the block and applies only the lines that are new', asy
   const fake = setup(t), { runtime, ctx } = fake;
   const id = await receive(fake, reply);
   const more = `${ctx.chat[id].mes}\nShe did not look up.\n${BLOCK.replace('</sable_secrets>', 'clue T1: she will not say the word rope\n</sable_secrets>')}`;
+  await fake.emit('GENERATION_STARTED', 'continue', {}, false);
   ctx.chat[id].mes = more; ctx.chat[id].swipes[0] = more;
   await fake.emit('MESSAGE_RECEIVED', id, 'continue'); await runtime.idle();
   assert.equal(ctx.chat[id].mes, `${PROSE}\nShe did not look up.`);
   const { truths } = runtime.snapshot().entry.state.secrets;
   assert.equal(truths.length, 1);
   assert.deepEqual(truths[0].clues.map(clue => clue.text), ['the knife on the shelf is wet', 'she will not say the word rope']);
+});
+
+test('manual notebook edits and reveals keep truths and clues beyond the response limits', t => {
+  const fake = setup(t), { runtime } = fake;
+  const mesId = fake.add(PROSE);
+  const clues = Array.from({ length: 21 }, (_, i) => ({ text: `Clue ${i + 1}`, mesId, found: true }));
+  const truths = Array.from({ length: 41 }, (_, i) => ({ id: `T${i + 1}`, text: `Truth ${i + 1}`,
+    hiddenFrom: i < 40 ? [] : ['Guide'], clues, createdMesId: mesId,
+    revealedMesId: i < 40 ? mesId : null, ...(i < 40 ? { revealedHow: 'out' } : {}) }));
+  const notebook = { next: 42, truths };
+  runtime.snapshot().store.ring.push({ mesId, swipeId: 0, turn: 1, state: { secrets: notebook } });
+  const saved = () => runtime.snapshot().entry.state.secrets;
+  const edited = editTruth(saved(), 'T41', { text: '  Edited truth  ' });
+  assert.equal(runtime.editState('secrets', edited), true);
+  assert.deepEqual(saved().truths.slice(0, 40), truths.slice(0, 40));
+  assert.deepEqual(saved().truths.at(-1), { ...truths.at(-1), text: 'Edited truth' });
+  const revealed = revealTruth(saved(), 'T41', mesId);
+  assert.equal(runtime.editState('secrets', revealed), true);
+  assert.deepEqual(saved(), revealed);
 });
 
 test('a notebook two replies behind the chat is not sent; one reply behind still is', async t => {

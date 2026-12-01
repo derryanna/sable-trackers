@@ -4,7 +4,8 @@ import { newCustomId } from './settings.js';
 import { t } from '../i18n.js';
 import { MAX_INJECT_LAG } from '../run.js';
 import { normalizeVisual, VISUAL_DEFAULTS } from '../settings.js';
-import { sanitizeSection } from '../parse.js';
+import { sanitizeEdit } from '../parse.js';
+import { CAPS } from '../merge.js';
 import { packScopeOf } from '../packs/index.js';
 import { PERSON_SECTIONS, applyPersonDraft, newPersonId, personFingerprint } from './person.js';
 import { liveTruths, pastTruths, editTruth, revealTruth, forgetTruth, restoreTruth } from '../secrets.js';
@@ -2218,6 +2219,13 @@ export function createDrawer(runtime, { document = globalThis.document, onSettin
         const sync = () => { add.disabled = items.length >= (schema.max ?? Infinity); };
         function addItem(item, focus) {
           const editor = fieldEditor(schema.item, item, key), row = node('div', 'editor-item');
+          if (item !== undefined && Object.hasOwn(CAPS, key)) {
+            const read = editor.read, initial = JSON.stringify(read());
+            editor.read = () => {
+              const value = read();
+              return JSON.stringify(value) === initial ? item : value;
+            };
+          }
           const remove = button('', 'edit.remove', () => { row.remove(); items.splice(items.indexOf(editor), 1); sync(); }, 'editor-remove');
           remove.append(icon('xmark'));
           row.append(editor.element ?? node('span'), remove);
@@ -2257,8 +2265,7 @@ export function createDrawer(runtime, { document = globalThis.document, onSettin
     if (!editor || !section) return;
     // The draft was opened in another chat (SPEC §33): drop it instead of writing it here.
     if (editor.store !== view.store) { editors.delete(id); rebuildCard(id); return; }
-    // Same schema as model output: rows missing required fields drop, strings trim, numbers clamp.
-    const value = sanitizeSection(section, editor.read());
+    const value = sanitizeEdit(section, editor.read(), view.entry?.state?.[id]);
     // Removed first: a successful save publishes, and that render must rebuild the card from the new state.
     editors.delete(id);
     if (value === undefined || runtime.editState(id, value) === false) { editors.set(id, editor); editor.error.hidden = false; }

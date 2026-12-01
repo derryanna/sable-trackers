@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { BUILTIN_PACKS } from '../src/packs/index.js';
 import { cleanMessage } from '../src/clean.js';
 import { buildPrompt, COMMON_RULES, getPromptTexts } from '../src/prompt.js';
-import { parseStateOutput, sanitizeSection } from '../src/parse.js';
+import { parseStateOutput, sanitizeEdit, sanitizeSection } from '../src/parse.js';
 import { mergeState } from '../src/merge.js';
 import { buildDigest } from '../src/digest.js';
 import { t } from '../src/i18n.js';
@@ -85,6 +85,29 @@ test('parser repairs messy output, clamps scores, drops unknowns and never throw
   assert.deepEqual(result.sections.threads.map(x => x.priority), ['high', 'mid', 'mid']);
   assert.equal(parseStateOutput('not model JSON').ok, false);
   assert.doesNotThrow(() => parseStateOutput(null));
+});
+
+test('invalid model lists preserve saved lists, while explicit empty and mixed lists still merge', () => {
+  const previous = { threads: [{ text: 'Keep this', priority: 'mid' }], story: { seeds: [{ text: 'The key' }] } };
+  const parse = sections => parseStateOutput(JSON.stringify(sections), ['threads', 'story']);
+  const invalid = parse({ threads: [{ priority: 'high' }], story: { seeds: [{ planted_turn: 1 }] } });
+  assert.deepEqual(invalid.warnings, ['Invalid section: threads', 'Invalid section: story']);
+  assert.deepEqual(mergeState(previous, invalid), previous);
+  assert.deepEqual(mergeState(previous, parse({ threads: [] })).threads, []);
+  assert.deepEqual(mergeState(previous, parse({ threads: [{ priority: 'high' }, { text: 'New' }] })).threads,
+    [{ text: 'New', priority: 'mid' }]);
+});
+
+test('accumulated collections use saved-state limits for edits and still cap model responses at 50', () => {
+  const rows = Array.from({ length: 51 }, (_, i) => ({ id: `npc${i}`, name: `NPC ${i}` }));
+  for (const id of ['npcs', 'bonds', 'dossiers']) {
+    const section = SECTIONS.find(item => item.id === id);
+    const saved = rows.map(row => id === 'dossiers' ? { name: row.name } : row);
+    const draft = [...saved.slice(0, 50), {}, { ...saved[50], name: '  Edited name  ' }];
+    const edited = { ...saved[50], name: 'Edited name', ...(id === 'bonds' ? { changes: {} } : {}) };
+    assert.deepEqual(sanitizeEdit(section, draft, saved), [...saved.slice(0, 50), edited], id);
+    assert.equal(parseStateOutput(JSON.stringify({ [id]: saved }), [id]).state[id].length, 50, id);
+  }
 });
 
 test('merge preserves skipped and invalid sections, recomputes bonds, appends dossiers, caps banlist', () => {

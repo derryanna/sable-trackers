@@ -3,13 +3,13 @@ import { getSections, bondScales } from './sections.js';
 import { roll } from './packs/dice.js';
 import { getPacks } from './packs/index.js';
 import { buildPrompt } from './prompt.js';
-import { parseStateOutput, sanitizeSection, outputProblem } from './parse.js';
+import { parseStateOutput, sanitizeEdit, outputProblem } from './parse.js';
 import { mergeState } from './merge.js';
 import { buildDigest, buildSecretsPrompt } from './digest.js';
 import { cutSecrets, parseSecretsBlock, applySecrets } from './secrets.js';
 import { t } from './i18n.js';
 import { ROLES, loadSettings, saveSettings, effectiveModes, reasoningPayload } from './settings.js';
-import { STORE_KEY, loadStore, saveStore, enabledPacks, findEntry, currentEntry, restoreCounters, lagOf, putEntry, pruneEntries, recordHistory, recordStatHistory, pruneHistory } from './store.js';
+import { STORE_KEY, loadStore, saveStore, enabledPacks, findEntry, currentEntry, restoreCounters, lagOf, putEntry, pruneEntries, pruneSwipe, recordHistory, recordStatHistory, pruneHistory } from './store.js';
 
 export const LOG_LIMIT = 5;
 // A state more replies behind the chat than this is not injected at all (SPEC §32).
@@ -40,6 +40,7 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
   const noReasoning = new Set();
   // The `GENERATION_STARTED` override (SPEC §32): true while a swipe / regenerate / continue is being generated.
   let rewriting = false;
+  let notebookGeneration;
   // The last notebook prompt set (text, depth, role), so publish() skips the call when nothing changed (SPEC §36).
   let secretsSent;
   const listeners = new Set();
@@ -285,17 +286,28 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
     }
   }
 
-  function swipe(mesId) {
+  function swipe(mesId, armRoll = true) {
     const ctx = getContext();
     if (mesId !== lastCharacterId(ctx)) return endRewrite(true);
     endRewrite();
     cancel(); lastFingerprint = undefined;
     const data = loadStore(ctx);
-    armed = data.roll?.consumedBy === mesId ? mesId : null;
+    if (armRoll) armed = data.roll?.consumedBy === mesId ? mesId : null;
     const entry = findEntry(data, mesId, ctx.chat[mesId]?.swipe_id ?? 0);
     restoreCounters(data, entry ?? currentEntry(data, ctx.chat, mesId));
     // Cached swipes need no side-model request when MESSAGE_RECEIVED follows.
     if (entry && !entry.stale) lastFingerprint = JSON.stringify([ctx.getCurrentChatId(), mesId, entry.swipeId, ctx.chat[mesId].mes]);
+    publish();
+    return saveStore(ctx);
+  }
+
+  function swipeDeleted(info) {
+    const mesId = info?.messageId, swipeId = info?.swipeId;
+    if (!Number.isInteger(mesId) || mesId < 0 || !Number.isInteger(swipeId) || swipeId < 0) return;
+    const ctx = getContext(), data = loadStore(ctx);
+    pruneSwipe(data, mesId, swipeId);
+    if (mesId === lastCharacterId(ctx)) return swipe(mesId, false);
+    if (active?.mesId === mesId) cancel();
     publish();
     return saveStore(ctx);
   }
@@ -325,7 +337,7 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
   }
 
   function chatChanged() {
-    armed = null; endRewrite();
+    armed = null; notebookGeneration = undefined; endRewrite();
     cancel(); lore = []; lastFingerprint = undefined; warnedProfile = false;
     publish();
   }
@@ -428,6 +440,8 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
 
   function received(id, type) {
     const ctx = getContext(), data = loadStore(ctx);
+    const notebook = notebookGeneration;
+    notebookGeneration = undefined;
     const disarmed = armed !== null && armed === id;
     if (disarmed) armed = null;
     endRewrite(true);
@@ -438,22 +452,32 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
       void saveStore(ctx);
       publish();
     } else if (disarmed) publish();
-    noteSecrets(ctx, data, id);
+    if (notebook && notebook.type === type && notebook.chatId === ctx.getCurrentChatId()
+      && (type === 'swipe' || type === 'continue' ? id === notebook.firstMesId : id >= notebook.firstMesId)) noteSecrets(ctx, data, id);
     void run(id, { type });
   }
 
+  function generationStarted(type, _params, dryRun) {
+    const ctx = getContext();
+    rewriting = REWRITE_TYPES.has(type);
+    const view = publish();
+    notebookGeneration = !dryRun && (type === 'normal' || rewriting) && secretsText(view, ctx)
+      ? { type, chatId: ctx.getCurrentChatId(), firstMesId: rewriting ? lastCharacterId(ctx) : ctx.chat.length }
+      : undefined;
+  }
 
   /** The story model's notebook block (SPEC §36): cut from the reply the moment it arrives and kept in this reply's entry,
    *  before the side model runs and whether or not a profile is set. SillyTavern saves the chat right after
    *  MESSAGE_RECEIVED, so the cut text is what the file keeps; `swipes[]` is cut too, or a swipe back would restore it. */
   function noteSecrets(ctx, data, mesId) {
-    const message = ctx.chat[mesId];
-    if (!Number.isInteger(mesId) || !characterMessage(message) || isGroup(ctx) || typeof message.mes !== 'string') return false;
+    const settings = loadSettings(ctx), message = ctx.chat[mesId];
+    if (!settings.enabled || effectiveModes(settings, data).secrets !== 'inject'
+      || !Number.isInteger(mesId) || !characterMessage(message) || isGroup(ctx) || typeof message.mes !== 'string') return false;
     const { text, block } = cutSecrets(message.mes);
     if (!block) return false;
     message.mes = text;
     if (Array.isArray(message.swipes)) message.swipes[message.swipe_id ?? 0] = text;
-    const settings = loadSettings(ctx), swipeId = message.swipe_id ?? 0;
+    const swipeId = message.swipe_id ?? 0;
     const base = currentEntry(data, ctx.chat, mesId, { skipStale: true });
     let entry = findEntry(data, mesId, swipeId);
     const { secrets, notes, applied } = applySecrets(entry?.state.secrets ?? base?.state.secrets, parseSecretsBlock(block).ops,
@@ -486,12 +510,12 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
     const ctx = getContext(), settings = loadSettings(ctx), data = loadStore(ctx);
     if (!values || typeof values !== 'object' || Array.isArray(values) || !Object.keys(values).length) return false;
     const registry = getSections(settings, enabledPacks(data, settings)), cleaned = {};
+    let entry = currentEntry(data, ctx.chat);
     for (const [id, value] of Object.entries(values)) {
-      const section = registry.find(item => item.id === id), result = sanitizeSection(section, value);
+      const section = registry.find(item => item.id === id), result = sanitizeEdit(section, value, entry?.state[id]);
       if (!section || result === undefined) return false;
       cleaned[id] = result;
     }
-    let entry = currentEntry(data, ctx.chat);
     if (!entry) {
       const mesId = lastCharacterId(ctx);
       if (mesId < 0) return false;
@@ -554,15 +578,18 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
     if (bindings.length) return;
     const ctx = getContext();
     const handlers = {
-      MESSAGE_RECEIVED: received, MESSAGE_SWIPED: swipe,
+      MESSAGE_RECEIVED: received, MESSAGE_SWIPED: id => swipe(id), MESSAGE_SWIPE_DELETED: swipeDeleted,
       MESSAGE_SENT: () => { armed = null; publish(); },
       MESSAGE_DELETED: deleted, MESSAGE_EDITED: edited, CHAT_CHANGED: chatChanged,
       // Before SillyTavern combines the prompts (dry runs too): pick the entry for this generation (SPEC §32).
-      GENERATION_STARTED: type => { rewriting = REWRITE_TYPES.has(type); publish(); },
+      GENERATION_STARTED: generationStarted,
+      GENERATION_STOPPED: () => { notebookGeneration = undefined; },
+      GENERATION_ENDED: () => { notebookGeneration = undefined; },
       WORLD_INFO_ACTIVATED: entries => { lore = Array.isArray(entries) ? structuredClone(entries) : []; },
     };
     for (const [key, handler] of Object.entries(handlers)) {
       const event = ctx.eventTypes[key];
+      if (!event) continue;
       ctx.eventSource.on(event, handler);
       bindings.push(() => ctx.eventSource.removeListener(event, handler));
     }

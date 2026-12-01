@@ -296,6 +296,33 @@ test('new swipe uses the state before the message; cached swipe restores without
   assert.equal(data(fake).turnsSince.planner, 2);
 });
 
+test('deleting a swipe restores the renumbered survivor and its notebook without a request', async t => {
+  const fake = setup(t), { runtime, ctx } = fake;
+  const baseId = fake.add('Earlier reply.');
+  const id = fake.add('Deleted reply.', { swipe_id: 0, swipes: ['Deleted reply.', 'Surviving reply.', 'Another reply.'] });
+  const store = data(fake);
+  for (const [mesId, swipeId, location] of [[baseId, 0, 'Base'], [id, 0, 'Deleted'], [id, 1, 'Survivor'], [id, 2, 'Another']]) {
+    putEntry(store, { mesId, swipeId, turn: mesId + 1, turnsSince: { planner: swipeId + 1 },
+      state: { world: { location }, secrets: { next: 2, truths: [{ id: 'T1', text: location }] },
+        meta: { forMesId: mesId, forSwipeId: swipeId } } }, 3);
+  }
+
+  ctx.chat[id].swipes.shift();
+  ctx.chat[id].mes = ctx.chat[id].swipes[0];
+  await fake.emit('MESSAGE_SWIPE_DELETED', { messageId: id, swipeId: 0, newSwipeId: 0 });
+
+  assert.deepEqual(store.ring.map(entry => [entry.mesId, entry.swipeId, entry.state.world.location]),
+    [[baseId, 0, 'Base'], [id, 0, 'Survivor'], [id, 1, 'Another']]);
+  assert.equal(runtime.snapshot().entry.state.meta.forSwipeId, 0);
+  assert.equal(runtime.snapshot().entry.state.secrets.truths[0].text, 'Survivor');
+  assert.deepEqual(store.turnsSince, { planner: 2 });
+  assert.match(injection(fake), /Survivor/);
+  assert.ok(fake.calls.metadata.length);
+  await fake.emit('MESSAGE_RECEIVED', id, 'swipe');
+  await runtime.idle();
+  assert.equal(fake.calls.requests.length, 0);
+});
+
 test('delete prunes ring and injection; edit marks stale without rerunning; refresh replaces state', async t => {
   const fake = setup(t);
   const id = fake.add(); await fake.emit('MESSAGE_RECEIVED', id, 'normal'); await fake.runtime.idle();

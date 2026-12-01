@@ -448,6 +448,20 @@ function type(document, element, value) {
   element.dispatchEvent(new document.defaultView.Event('change', { bubbles: true }));
 }
 
+test('editor: a manual NPC edit keeps saved rows beyond the response limit', t => {
+  const npcs = Array.from({ length: 51 }, (_, i) => ({ id: `npc${i}`, name: `NPC ${i}` }));
+  const { runtime, card } = setup(t, { npcs });
+  card('npcs').querySelector('[data-control="edit"]').click();
+  const editor = card('npcs').querySelector('.st-sable-editor');
+  const rows = editor.querySelectorAll('.st-sable-editor-item');
+  assert.equal(rows.length, 51);
+  rows[50].querySelector('input[type="text"]').value = '  The guide  ';
+  editor.querySelector('.st-sable-editor-save').click();
+  const saved = runtime.snapshot().entry.state.npcs;
+  assert.deepEqual(saved.slice(0, 50), npcs.slice(0, 50));
+  assert.equal(saved[50].name, 'The guide');
+});
+
 test('editor: threads edit, add and remove rows, save sanitizes through runtime.editState and re-injects', t => {
   const { card, runtime, fake, document, ui } = setup(t);
   const calls = spyEdits(runtime);

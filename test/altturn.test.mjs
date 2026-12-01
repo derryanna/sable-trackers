@@ -77,7 +77,7 @@ function setup(t, { on = true, language = 'en' } = {}) {
   const dom = new JSDOM(PAGE, { pretendToBeVisual: true });
   const document = dom.window.document;
   const fake = createFakeST();
-  Object.assign(fake.ctx.eventTypes, { MESSAGE_SWIPE_DELETED: 'MESSAGE_SWIPE_DELETED', MORE_MESSAGES_LOADED: 'MORE_MESSAGES_LOADED' });
+  Object.assign(fake.ctx.eventTypes, { MESSAGE_UPDATED: 'MESSAGE_UPDATED', MORE_MESSAGES_LOADED: 'MORE_MESSAGES_LOADED' });
   Object.assign(fake.ctx.extensionSettings.sableTrackers, { language, altTurn: on });
   const swipes = [], popups = [];
   let generate = message => 'A different turn.';
@@ -223,6 +223,33 @@ test('the label belongs to its swipe: gone on the source swipe and on a plain ne
   press(); await settle();
   assert.deepEqual(fake.ctx.chatMetadata.sableTrackers.altTurns, { 1: { 1: 1, 3: 2 } });
   assert.equal(label().textContent, 'Another turn · from reply #2');
+});
+
+test('label events visit only their message while on and skip the DOM after turning off', async t => {
+  const { dom, document, fake, runtime, press, settle, last } = setup(t);
+  press(); await settle();
+  const query = t.mock.method(document, 'querySelectorAll');
+  const schedule = t.mock.method(dom.window, 'setTimeout', () => 1);
+  await fake.emit('CHARACTER_MESSAGE_RENDERED', 1);
+  await fake.emit('MESSAGE_UPDATED', '1');
+  await fake.emit('MESSAGE_SWIPED', 1);
+  const target = '#chat .mes[mesid="1"]';
+  assert.deepEqual(query.mock.calls.map(call => call.arguments[0]), [target, target, target]);
+  assert.equal(schedule.mock.callCount(), 1);
+  schedule.mock.calls[0].arguments[0]();
+  assert.equal(query.mock.calls.at(-1).arguments[0], target);
+  assert.ok(last().querySelector('.st-sable-alt-label'));
+
+  query.mock.resetCalls();
+  schedule.mock.resetCalls();
+  runtime.updateSettings({ altTurn: false });
+  assert.equal(last().querySelector('.st-sable-alt-label'), null);
+  await fake.emit('CHARACTER_MESSAGE_RENDERED', 1);
+  await fake.emit('MESSAGE_UPDATED', 1);
+  await fake.emit('MESSAGE_SWIPED', 1);
+  await fake.emit('MORE_MESSAGES_LOADED');
+  assert.deepEqual(query.mock.calls.map(call => call.arguments[0]), ['#chat .st-sable-alt-label']);
+  assert.equal(schedule.mock.callCount(), 0);
 });
 
 test('a second press while the side model works cancels: no insert, no swipe, nothing marked', async t => {

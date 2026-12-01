@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.7.1 — 1 December 2026
+
+### Исправления
+
+**«Тайны сюжета» не трогают ответ, когда трекеры выключены.** Блок тайн вырезался из ответа до проверки, включено ли расширение: с выключенными трекерами, на паузе или в приветствии текст после тега мог пропасть. Теперь блок вырезается только из ответа, для которого тайны действительно запрашивались.
+
+**Удаление свайпа больше не путает трекеры.** Оставшийся свайп получал состояние удалённого. Теперь записи сдвигаются вместе со свайпами.
+
+**Ручная правка не обрезает длинные списки.** Если набралось больше 40 тайн или больше 50 персонажей, правка одной строки стирала всё сверх лимита. Лимиты остались только для ответов модели.
+
+**Битый список от модели не стирает сохранённый.** Если вспомогательная модель прислала список без единой годной строки, прежний список остаётся. Пустой список по-прежнему очищает раздел.
+
+**Выключенный «Другой ход» не работает вхолостую.** Он перебирал все сообщения чата при каждом ответе и свайпе, даже выключенный.
+
+### Fixes
+
+**«Story secrets» leaves the reply alone when the trackers are off.** The notebook block was cut from the reply before checking that the extension was on: with the trackers off, paused, or in a greeting, the text after the tag could vanish. The block is now cut only from a reply the notebook was really requested for.
+
+**Deleting a swipe no longer mixes up the trackers.** The remaining swipe used to get the deleted swipe's state. Entries now shift together with the swipes.
+
+**A manual edit no longer trims long lists.** With more than 40 truths or more than 50 characters saved, editing one row dropped everything over the limit. The limits now apply to model output only.
+
+**A broken list from the model no longer wipes the saved one.** If the side model returns a list with no usable row, the previous list stays. An empty list still clears the section.
+
+**«Another turn» does no work while it is off.** It used to scan every message of the chat on each reply and swipe, even when switched off.
+
 ## 0.7.0 — 16 November 2026
 
 ### Другой ход

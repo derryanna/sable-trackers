@@ -83,6 +83,15 @@ export function pruneEntries(data, length) {
   data.ring = data.ring.filter(entry => entry.mesId < length);
 }
 
+export function pruneSwipe(data, mesId, swipeId) {
+  data.ring = data.ring.filter(entry => entry.mesId !== mesId || entry.swipeId !== swipeId);
+  for (const entry of data.ring) {
+    if (entry.mesId !== mesId || entry.swipeId <= swipeId) continue;
+    entry.swipeId--;
+    if (entry.state.meta) entry.state.meta.forSwipeId = entry.swipeId;
+  }
+}
+
 // Bond history (SPEC §22): `history[bondId][scale]` = the last HISTORY_POINTS `{ mesId, value }` points; stats sections
 // (SPEC §26) share the map as `history[sectionId][itemKey]`.
 export const HISTORY_POINTS = 12;
