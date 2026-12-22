@@ -74,15 +74,13 @@ test('show and off send no notebook prompt and leave the reply intact', async t 
 });
 
 test('only a real generation that requested the notebook may cut its reply', async t => {
-  for (const scenario of ['disabled', 'disabled mid-reply', 'paused mid-reply', 'greeting', 'edit', 'dry run', 'no generation', 'stopped', 'ended']) {
+  for (const scenario of ['disabled', 'disabled mid-reply', 'paused mid-reply', 'greeting', 'edit', 'dry run', 'no generation']) {
     const fake = setup(t, scenario === 'disabled' ? { enabled: false } : {});
     const text = scenario === 'disabled' ? `${PROSE}\n<sable_secrets> Ordinary prose.  ` : reply;
     const type = scenario === 'greeting' ? 'first_message' : scenario === 'edit' ? 'edit' : 'normal';
     if (scenario !== 'no generation') await fake.emit('GENERATION_STARTED', type === 'edit' ? type : 'normal', {}, scenario === 'dry run');
     if (scenario === 'disabled mid-reply') fake.runtime.updateSettings({ enabled: false });
     if (scenario === 'paused mid-reply') fake.runtime.setMode('secrets', 'show');
-    if (scenario === 'stopped') await fake.emit('GENERATION_STOPPED');
-    if (scenario === 'ended') await fake.emit('GENERATION_ENDED');
     const id = fake.add(text, { swipe_id: 0, swipes: [text], extra: { untouched: true } });
     await fake.emit('MESSAGE_RECEIVED', id, type);
     await fake.runtime.idle();
@@ -90,6 +88,21 @@ test('only a real generation that requested the notebook may cut its reply', asy
     assert.deepEqual(fake.ctx.chat[id].swipes, [text], scenario);
     assert.deepEqual(fake.ctx.chat[id].extra, { untouched: true }, scenario);
     assert.equal(fake.runtime.snapshot().entry?.state.secrets, undefined, scenario);
+  }
+});
+
+test('a streamed reply (GENERATION_ENDED first) and the receipt types the host uses still give their notebook', async t => {
+  for (const [started, receipt] of [['normal', 'normal'], ['regenerate', 'normal'], ['continue', 'appendFinal'], ['swipe', 'swipe']]) {
+    const fake = setup(t);
+    let id = await receive(fake, PROSE);
+    await fake.emit('GENERATION_STARTED', started, {}, false);
+    if (started === 'normal') id = fake.add(reply, { swipe_id: 0, swipes: [reply] });
+    else Object.assign(fake.ctx.chat[id], { mes: reply, swipes: [reply] });
+    await fake.emit('GENERATION_ENDED');
+    await fake.emit('MESSAGE_RECEIVED', id, receipt);
+    await fake.runtime.idle();
+    assert.equal(fake.ctx.chat[id].mes, PROSE, `${started}/${receipt}`);
+    assert.equal(fake.runtime.snapshot().entry?.state.secrets?.truths.length, 1, `${started}/${receipt}`);
   }
 });
 
@@ -106,6 +119,32 @@ test('an unclosed notebook block leaves the message and its swipe untouched', as
   await fake.emit('MESSAGE_RECEIVED', id, 'continue'); await fake.runtime.idle();
   assert.equal(fake.ctx.chat[id].mes, PROSE);
   assert.equal(fake.runtime.snapshot().entry.state.secrets.truths.length, 1);
+});
+
+test('a streamed reply with an unclosed block and a long blank run stays whole, whatever receipt type the host uses', async t => {
+  const open = `${PROSE}${' '.repeat(20000)}\n${BLOCK.replace('</sable_secrets>', '')}\nShe did not look up.`;
+  for (const [started, receipt] of [['normal', 'normal'], ['regenerate', 'normal'], ['continue', 'appendFinal'], ['swipe', 'swipe']]) {
+    const fake = setup(t), name = `${started}/${receipt}`;
+    let id = await receive(fake, PROSE);
+    const stream = async (type, text, as) => {
+      await fake.emit('GENERATION_STARTED', type, {}, false);
+      if (type === 'normal') id = fake.add(text, { swipe_id: 0, swipes: [text] });
+      else Object.assign(fake.ctx.chat[id], { mes: text, swipes: [text] });
+      await fake.emit('GENERATION_ENDED');
+      const at = performance.now();
+      await fake.emit('MESSAGE_RECEIVED', id, as);
+      assert.ok(performance.now() - at < 500, name);
+      await fake.runtime.idle();
+    };
+    await stream(started, open, receipt);
+    assert.equal(fake.ctx.chat[id].mes, open, name);
+    assert.deepEqual(fake.ctx.chat[id].swipes, [open], name);
+    assert.equal(fake.runtime.snapshot().entry?.state.secrets, undefined, name);
+    // A streamed continue closes the block: now it is cut and recorded.
+    await stream('continue', `${open}\n</sable_secrets>\nThe lamp went out.`, 'continue');
+    assert.equal(fake.ctx.chat[id].mes, `${PROSE}${' '.repeat(20000)}\n\nThe lamp went out.`, name);
+    assert.equal(fake.runtime.snapshot().entry.state.secrets.truths.length, 1, name);
+  }
 });
 
 test('without a side-model profile the notebook is still kept and sent', async t => {

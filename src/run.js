@@ -459,8 +459,10 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
       void saveStore(ctx);
       publish();
     } else if (disarmed) publish();
-    if (notebook && notebook.type === type && notebook.chatId === ctx.getCurrentChatId()
-      && (type === 'swipe' || type === 'continue' ? id === notebook.firstMesId : id >= notebook.firstMesId)) noteSecrets(ctx, data, id);
+    // The host names the receipt its own way (a regenerate arrives as 'normal', a non-streamed continue as 'appendFinal'),
+    // and a streamed reply arrives after GENERATION_ENDED: the mark is matched by chat and position, not by type or order.
+    if (notebook && notebook.chatId === ctx.getCurrentChatId() && id >= notebook.firstMesId
+      && type !== 'first_message' && type !== 'command') noteSecrets(ctx, data, id);
     void run(id, { type });
   }
 
@@ -590,8 +592,6 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
       MESSAGE_DELETED: deleted, MESSAGE_EDITED: edited, CHAT_CHANGED: chatChanged,
       // Before SillyTavern combines the prompts (dry runs too): pick the entry for this generation (SPEC §32).
       GENERATION_STARTED: generationStarted,
-      GENERATION_STOPPED: () => { notebookGeneration = undefined; },
-      GENERATION_ENDED: () => { notebookGeneration = undefined; },
       WORLD_INFO_ACTIVATED: entries => { lore = Array.isArray(entries) ? structuredClone(entries) : []; },
     };
     for (const [key, handler] of Object.entries(handlers)) {

@@ -18,6 +18,16 @@
 
 **Losing the state by deleting replies is no longer silent.** The states of the latest replies are kept (three by default). Delete all of those and the dossiers and bonds go with them; the trackers now say so and point to ⟳.
 
+## 0.7.2 — 1 December 2026
+
+### Исправление 0.7.1
+
+**«Тайны сюжета» снова собираются при стриминге.** В 0.7.1 блок тайн перестал вырезаться и записываться, если ответ приходил потоком, а также после «Перегенерировать» и «Продолжить» без стриминга: блок оставался виден в ответе. Исправлено; защита 0.7.1 (не трогать ответ при выключенных трекерах) осталась.
+
+### A fix for 0.7.1
+
+**«Story secrets» are collected again with streaming on.** In 0.7.1 the notebook block was no longer cut and recorded when the reply was streamed, and after Regenerate or a non-streamed Continue: the block stayed visible in the reply. Fixed; the 0.7.1 guard (leave the reply alone while the trackers are off) stays.
+
 ## 0.7.1 — 1 December 2026
 
 ### Исправления
