@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.2 — 22 December 2026
 
 ### Исправления
 
@@ -17,8 +17,6 @@
 **A long run of spaces in a reply no longer freezes the tab.** With «Story secrets» on, such a reply took seconds to process.
 
 **Losing the state by deleting replies is no longer silent.** The states of the latest replies are kept (three by default). Delete all of those and the dossiers and bonds go with them; the trackers now say so and point to ⟳.
-
-## 0.7.2 — 1 December 2026
 
 ### Исправление 0.7.1
 
