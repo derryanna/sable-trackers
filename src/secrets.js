@@ -14,11 +14,12 @@ export const pastTruths = secrets => (secrets?.truths ?? []).filter(t => !isLive
 
 // ─── cutSecrets ──────────────────────────────────────────────────────────────
 
-const CLOSED_RE = /<sable_secrets\b[^>]*>([\s\S]*?)<\/sable_secrets\s*>/gi;
-const TAIL_RE   = /<sable_secrets\b[^>]*>([\s\S]*)$/i;
+// The inner part never crosses another opening tag, so an unclosed block before a closed one is not cut with it.
+const CLOSED_RE = /<sable_secrets\b[^>]*>((?:(?!<sable_secrets\b)[\s\S])*?)<\/sable_secrets\s*>/gi;
 
 /**
- * Remove every <sable_secrets> block from text; return { text, block }.
+ * Remove every closed <sable_secrets> block from text; return { text, block }.
+ * An unclosed block stays in the text: what follows its tag may be the rest of the reply.
  * block = the joined inner contents of all removed blocks, trimmed.
  * text  = the remainder with runs of 3+ newlines collapsed to 2 and trailing whitespace trimmed.
  * Non-string input: returned as-is with block = ''.
@@ -27,7 +28,6 @@ export function cutSecrets(text) {
   if (typeof text !== 'string') return { text, block: '' };
   const parts = [];
   let stripped = text.replace(CLOSED_RE, (_, inner) => { parts.push(inner); return ''; });
-  stripped = stripped.replace(TAIL_RE, (_, inner) => { parts.push(inner); return ''; });
   stripped = stripped.replace(/\n{3,}/g, '\n\n').replace(/[^\S\n]*\n?[^\S\n]*$/, '').replace(/\s+$/, '');
   return { text: stripped, block: parts.join('\n').trim() };
 }

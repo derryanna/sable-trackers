@@ -93,11 +93,18 @@ test('only a real generation that requested the notebook may cut its reply', asy
   }
 });
 
-test('a generation that requested the notebook still cuts an unclosed notebook tail', async t => {
+test('an unclosed notebook block leaves the message and its swipe untouched', async t => {
   const fake = setup(t);
-  const id = await receive(fake, reply.replace('</sable_secrets>', ''));
+  const open = `${reply.replace('</sable_secrets>', '')}\nShe did not look up.`;
+  const id = await receive(fake, open);
+  assert.equal(fake.ctx.chat[id].mes, open);
+  assert.deepEqual(fake.ctx.chat[id].swipes, [open]);
+  assert.equal(fake.runtime.snapshot().entry.state.secrets, undefined);
+  // A continue that closes the block hands it over as usual.
+  await fake.emit('GENERATION_STARTED', 'continue', {}, false);
+  fake.ctx.chat[id].mes = fake.ctx.chat[id].swipes[0] = `${open}\n</sable_secrets>`;
+  await fake.emit('MESSAGE_RECEIVED', id, 'continue'); await fake.runtime.idle();
   assert.equal(fake.ctx.chat[id].mes, PROSE);
-  assert.deepEqual(fake.ctx.chat[id].swipes, [PROSE]);
   assert.equal(fake.runtime.snapshot().entry.state.secrets.truths.length, 1);
 });
 

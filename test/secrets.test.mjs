@@ -63,11 +63,15 @@ test('cutSecrets: closed block', () => {
   assert.equal(block, '+ T1: rope | hidden from: Tomas');
 });
 
-test('cutSecrets: unclosed tail', () => {
-  const input = 'Tomas arrived.\n<sable_secrets>\nout T1';
-  const { text, block } = cutSecrets(input);
-  assert.equal(text, 'Tomas arrived.');
-  assert.equal(block, 'out T1');
+test('cutSecrets: an unclosed block stays in the text', () => {
+  const input = 'Tomas arrived.\n<sable_secrets>\nout T1\n\nHe sat down by the stove.';
+  assert.deepEqual(cutSecrets(input), { text: input, block: '' });
+});
+
+test('cutSecrets: an unclosed block next to a closed one keeps the prose between them', () => {
+  const open = 'Tomas arrived.\n<sable_secrets>\nout T1\n\nHe sat down.';
+  assert.deepEqual(cutSecrets(`${open}\n<sable_secrets>clue T2: the stove</sable_secrets>`), { text: open, block: 'clue T2: the stove' });
+  assert.deepEqual(cutSecrets(`<sable_secrets>clue T2: the stove</sable_secrets>${open}`), { text: open, block: 'clue T2: the stove' });
 });
 
 test('cutSecrets: two blocks joined', () => {

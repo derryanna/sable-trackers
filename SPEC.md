@@ -1634,7 +1634,8 @@ secrets: { next: 4,
 ```
 
 - On `MESSAGE_RECEIVED` for a character message (not user, not system, not a
-  group chat): `cutSecrets(mes)` → `{ text, block }`. When a block is present
+  group chat): `cutSecrets(mes)` → `{ text, block }`. Only closed blocks are cut;
+  an unclosed one stays in the message. When a block is present
   the message's `mes` and `swipes[swipe_id]` get `text`; the ops are applied
   to a clone of the base state's `secrets` (base = `currentEntry(data, chat,
   mesId, { skipStale: true })`, the state before this reply, the same base
@@ -1748,8 +1749,8 @@ Pure: parse (en/ru markers, bullets, bold, stray spaces, a copied header
 line), the cap, same-text dedupe, first wins, learned → reveal, the unknown
 name note, user ops (edit, reveal, forget, restore, restore refused at the
 cap), the clue check (found, not found, Russian endings), the cut (closed,
-unclosed tail, two blocks, a block mid-text after a continue, prose intact,
-idempotent). Prompt: a snapshot of the side-model request is unchanged with
+two blocks, a block mid-text after a continue, prose intact,
+idempotent; an unclosed block is left alone). Prompt: a snapshot of the side-model request is unchanged with
 the section on. Injection: the second prompt text with 0 / 1 / 3 truths,
 nothing in `show` and `off`, lag 2 → empty. Glue with the fakes:
 `MESSAGE_RECEIVED` with a block → `mes` and `swipes[swipe_id]` cut, the entry
