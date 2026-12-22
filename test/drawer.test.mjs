@@ -10,6 +10,12 @@ import { createFakeST } from './fakes/st.mjs';
 
 const fixture = JSON.parse(await readFile(new URL('../fixtures/state-full.json', import.meta.url), 'utf8'));
 const css = await readFile(new URL('../style.css', import.meta.url), 'utf8');
+// jsdom matches no element at all against a selector list that also names a pseudo-element, so computed styles are read
+// from a copy of the stylesheet without the pseudo-element parts of such lists.
+const elementCss = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/[^{}]+(?=\{)/g, list => {
+  const kept = list.split(/,(?![^(]*\))/).filter(selector => !selector.includes('::'));
+  return kept.length ? kept.join(',') : list;
+});
 function setup(t, state = structuredClone(fixture)) {
   const dom = new JSDOM('<body><div id="extensions-settings-button"><button class="drawer-toggle"><span class="closedIcon"></span></button></div><div id="extensionsMenu"></div><textarea></textarea></body>', { pretendToBeVisual: true });
   const fake = createFakeST(); fake.add();
@@ -30,7 +36,7 @@ function setup(t, state = structuredClone(fixture)) {
   };
   const styled = () => {
     const style = document.createElement('style');
-    style.textContent = css;
+    style.textContent = elementCss;
     document.head.append(style);
     return element => dom.window.getComputedStyle(element);
   };
@@ -226,7 +232,7 @@ test('drawer CSS docks a full-height side panel, wraps text and keeps inset acce
     assert.ok(parseFloat(computed(button).minHeight) >= (button.classList.contains('st-sable-mode') ? 32 : 36));
   }
   for (const summary of ui.element.querySelectorAll('summary')) assert.ok(parseFloat(computed(summary).minHeight) >= 36, 'foldable rows are tap targets');
-  assert.equal(computed(query('.st-sable-title')).minWidth, '0');
+  assert.equal(computed(query('.st-sable-title')).minWidth, '0px');
   assert.match(css, /\.st-sable-card::before\s*\{[^}]*top:\s*14px;\s*bottom:\s*14px;\s*width:\s*3px/);
   // Up to the live-card block (SPEC §16), which states its own limits per rule in test/effects.test.mjs.
   for (const [, property, value] of css.slice(0, css.indexOf('/* Live cards (SPEC §16)')).matchAll(/(animation|transition):([^;}]*)/g)) {
