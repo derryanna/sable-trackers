@@ -6,9 +6,13 @@
 
 **Незакрытый блок «Тайн сюжета» больше не съедает ответ.** Если модель открыла блок и не закрыла его, весь текст после тега пропадал из сообщения и из свайпа. Теперь вырезаются только закрытые блоки, незакрытый остаётся в тексте сообщения (на экране его может скрывать правило отображения, текст виден в правке).
 
+**Длинная череда пробелов в ответе больше не подвешивает вкладку.** С включёнными «Тайнами сюжета» такой ответ разбирался несколько секунд.
+
 ### Fixes
 
 **An unclosed «Story secrets» block no longer eats the reply.** When the model opened the block and never closed it, everything after the tag was lost from the message and its swipe. Only closed blocks are cut now; an unclosed one stays in the message text (the display rule may still hide it on screen; the text is there when you edit the message).
+
+**A long run of spaces in a reply no longer freezes the tab.** With «Story secrets» on, such a reply took seconds to process.
 
 ## 0.7.1 — 1 December 2026
 

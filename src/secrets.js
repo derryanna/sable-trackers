@@ -28,7 +28,8 @@ export function cutSecrets(text) {
   if (typeof text !== 'string') return { text, block: '' };
   const parts = [];
   let stripped = text.replace(CLOSED_RE, (_, inner) => { parts.push(inner); return ''; });
-  stripped = stripped.replace(/\n{3,}/g, '\n\n').replace(/[^\S\n]*\n?[^\S\n]*$/, '').replace(/\s+$/, '');
+  // trimEnd, not a /\s+$/ pattern: a blank run inside the reply would be rescanned from each of its spaces.
+  stripped = stripped.replace(/\n{3,}/g, '\n\n').trimEnd();
   return { text: stripped, block: parts.join('\n').trim() };
 }
 

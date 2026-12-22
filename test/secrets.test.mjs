@@ -95,6 +95,17 @@ test('cutSecrets: idempotent', () => {
   assert.equal(cutSecrets(first.text).block, '');
 });
 
+test('cutSecrets: a long blank run inside the reply stays and costs no time', () => {
+  const block = '<sable_secrets>clue T1: the beam</sable_secrets>';
+  for (const blank of [' ', '\t', ' \n']) {
+    const prose = `The beam${blank.repeat(50000)}swept the bay.`;
+    const started = performance.now();
+    const cut = cutSecrets(`${prose} \n ${block} \n\t `);
+    assert.ok(performance.now() - started < 500);
+    assert.deepEqual(cut, { text: prose, block: 'clue T1: the beam' });
+  }
+});
+
 test('cutSecrets: non-string input', () => {
   assert.deepEqual(cutSecrets(42), { text: 42, block: '' });
   assert.deepEqual(cutSecrets(null), { text: null, block: '' });
