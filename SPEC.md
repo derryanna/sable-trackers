@@ -159,7 +159,8 @@ Swipes and edits:
 - `MESSAGE_SWIPED` on the last character message: if a ring entry exists for
   `(mesId, swipeId)`, restore it. Otherwise, once the new swipe is received,
   regenerate from the ring entry **before** that message (the "base").
-- `MESSAGE_DELETED`: drop ring entries with `mesId >= chat.length`.
+- `MESSAGE_DELETED`: drop ring entries with `mesId >= chat.length`. When that empties the ring
+  while character replies remain (not on a regenerate), a toast says so and points to ⟳.
 - `MESSAGE_EDITED` on the last character message: mark the entry stale. A stale
   entry stays visible in the drawer with the "↻ outdated" hint, but it is
   **neither injected nor used as a base**: the injection falls back to the entry

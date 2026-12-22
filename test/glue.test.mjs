@@ -789,3 +789,32 @@ test('reasoning setting: min sends minimal effort, auto sends nothing, unknown v
   await fake.runtime.run(id, { force: true }); await fake.runtime.idle();
   assert.deepEqual(fake.calls.requests.at(-1)[4], { reasoning_effort: 'low', custom_include_body: 'reasoning:\n  effort: low' });
 });
+
+test('deleting every reply with a saved state says so once; a regenerate and a partial delete stay quiet', async t => {
+  const toasts = [], previous = globalThis.toastr;
+  globalThis.toastr = { warning: message => toasts.push(message) };
+  t.after(() => { globalThis.toastr = previous; });
+  const fake = setup(t), { ctx } = fake;
+  const cut = async length => { ctx.chat.length = length; await fake.emit('MESSAGE_DELETED', length); };
+  for (let i = 0; i < 6; i++) { const id = fake.add(`Reply ${i}`); await fake.emit('MESSAGE_RECEIVED', id, 'normal'); await fake.runtime.idle(); }
+  assert.deepEqual(data(fake).ring.map(e => e.mesId), [3, 4, 5]);
+  await cut(4);
+  assert.deepEqual(toasts, []);
+  await cut(3);
+  assert.equal(data(fake).ring.length, 0);
+  assert.equal(toasts.length, 1);
+  assert.match(toasts[0], /удалённым ответам/);
+  await cut(2);
+  assert.equal(toasts.length, 1);
+  fake.runtime.updateSettings({ language: 'en' });
+  await fake.runtime.refresh();
+  assert.deepEqual(data(fake).ring.map(e => e.mesId), [1]);
+  // Regenerate: SillyTavern deletes the reply right after the generation starts.
+  await fake.emit('GENERATION_STARTED', 'regenerate', {}, false); await cut(1);
+  assert.equal(data(fake).ring.length, 0);
+  assert.equal(toasts.length, 1);
+  await fake.runtime.refresh(); fake.add('Reply'); await cut(0);
+  assert.equal(toasts.length, 1); // nothing left to have a state of
+  fake.add('A'); const last = fake.add('B'); await fake.runtime.run(last); await cut(last);
+  assert.match(toasts[1], /deleted replies/);
+});

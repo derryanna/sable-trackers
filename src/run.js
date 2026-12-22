@@ -108,6 +108,9 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
   function warn(key, settings) {
     if (warnedProfile) return;
     warnedProfile = true;
+    say(key, settings);
+  }
+  function say(key, settings) {
     try {
       const message = t(key, settings.language);
       if (globalThis.toastr?.warning) globalThis.toastr.warning(message);
@@ -313,11 +316,15 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
   }
 
   function deleted(newChatLength) {
+    // A regenerate deletes the reply it is about to write again: its state comes back with the new one.
+    const regenerating = rewriting;
     armed = null; endRewrite();
     cancel(); lastFingerprint = undefined;
     const ctx = getContext(), data = loadStore(ctx);
-    const length = Math.min(ctx.chat.length, newChatLength);
+    const length = Math.min(ctx.chat.length, newChatLength), had = data.ring.length;
     pruneEntries(data, length);
+    // Every saved state belonged to a deleted reply, though earlier replies remain: say it, never lose it quietly.
+    if (had && !data.ring.length && !regenerating && ctx.chat.slice(0, length).some(characterMessage)) say('stateDeleted', loadSettings(ctx));
     pruneHistory(data, length);
     if (data.roll && length <= data.roll.forMesId) delete data.roll;
     restoreCounters(data, currentEntry(data, ctx.chat));
