@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.5 — 23 December 2026
+
+### Исправления
+
+**Размышления в теге `<thinking>` больше не уходят вспомогательной модели.** Раньше вырезался только `<think>`.
+
+Запросы к вспомогательной модели, проверка профиля и список служебных блоков теперь берутся из общего ядра расширений Sable.
+
+### Fixes
+
+**Thoughts in a `<thinking>` tag no longer go to the side model.** Only `<think>` was cut out before.
+
+Requests to the side model, the profile check and the list of helper blocks now come from the shared core of the Sable extensions.
+
 ## 0.7.4 — 23 December 2026
 
 ### Исправления

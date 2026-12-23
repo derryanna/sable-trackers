@@ -105,9 +105,9 @@ user:    LAST MESSAGES: last settings.messages (default 4) chat messages, oldest
          cleaned by src/clean.js (see below)
 ```
 
-`src/clean.js` strips `<plan>…</plan>`, `<think>…</think>`, `<checklist>…</checklist>`,
-`<Blocks>…</Blocks>` (and unclosed tails of these), `<details>…</details>`,
-HTML tags, and collapses whitespace. Unit-tested.
+`src/clean.js` strips the helper blocks every Sable extension leaves out (`HELPER_TAGS` in
+`sable-core/tags.js`: `plan`, `think`, `thinking`, `checklist`, `details`, `blocks`,
+`sable_secrets`, `sable_state`; unclosed tails too), HTML tags, and collapses whitespace. Unit-tested.
 
 Due sections: `period === 1`, or `turnsSince(section) >= period`, or for
 `dossiers`: always requested **only as** "add dossiers for named NPCs that appear
@@ -1654,7 +1654,7 @@ secrets: { next: 4,
   with a schema fragment in `sections.js` (extend the sanitizer, with tests,
   if it lacks arrays of strings or a nullable integer), so the editor and
   `editState('secrets', value)` work as for any section.
-- `clean.js` adds `sable_secrets` to `BLOCK_NAMES` as a safety net; the block
+- `HELPER_TAGS` (§3) holds `sable_secrets` as a safety net; the block
   is normally gone before the side model runs.
 - The AGENTS.md rule "never modify `message.mes`" gets its one exception: the
   extension removes the block it asked for, nothing else, and `extra` stays

@@ -1,6 +1,6 @@
 import { ALT_PROMPT_KEY, ALT_MAX_TOKENS, altTurnMark, buildHelperMessages, buildInjection, cleanDigest, cleanReply,
   markAltTurn, pruneAltTurns } from '../altturn.js';
-import { isParameterRejection } from '../run.js';
+import { answerText, askModel } from '../../sable-core/model.js';
 import { reasoningPayload } from '../settings.js';
 import { loadStore, saveStore } from '../store.js';
 import { t } from '../i18n.js';
@@ -46,17 +46,11 @@ export function createAltTurn(runtime, { document = globalThis.document,
     setPhase('digest');
     try {
       const messages = buildHelperMessages(message.mes);
-      const send = payload => ctx.ConnectionManagerRequestService.sendRequest(settings.profileId, messages, ALT_MAX_TOKENS,
-        { stream: false, extractData: true, includePreset: false, signal: current.controller.signal }, payload);
-      const payload = reasoningPayload(settings);
-      let result;
-      try { result = await send(payload); } catch (error) {
-        // The endpoint refused the reasoning parameters (SPEC §31): once more without them.
-        if (!Object.keys(payload).length || current.controller.signal.aborted || !isParameterRejection(error)) throw error;
-        result = await send({});
-      }
+      // Once more without the reasoning parameters when the endpoint refuses them (SPEC §31).
+      const result = await askModel(ctx, { profileId: settings.profileId, messages, maxTokens: ALT_MAX_TOKENS,
+        controller: current.controller, payload: reasoningPayload(settings) });
       if (current.controller.signal.aborted) return;
-      const digest = cleanDigest(typeof result === 'string' ? result : result?.content);
+      const digest = cleanDigest(answerText(result));
       if (!digest) { toast('error', 'altTurn.empty'); return; }
       // The chat may have moved on while the side model was working.
       const now = getContext();

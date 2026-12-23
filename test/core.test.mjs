@@ -58,6 +58,7 @@ test('cleaner strips closed and unclosed helper blocks, details, and HTML', () =
   assert.equal(cleanMessage('A <plan>secret</plan><b>B</b> <think>tail'), 'A B');
   assert.equal(cleanMessage('one <checklist>x</checklist> two <details><summary>x</summary>y</details> three'), 'one two three');
   assert.equal(cleanMessage('safe <Blocks><World>x</World> leaked'), 'safe');
+  assert.equal(cleanMessage('one <thinking>private</thinking> two <thinking>tail'), 'one two');
 });
 
 test('prompt requests only enabled due sections and exposes dossier names, not bodies', async () => {

@@ -1,18 +1,18 @@
 // «Другой ход» / "Another turn" (SPEC §38): pure text helpers and the per-chat marks. No SillyTavern, no DOM.
 
+import { HELPER_TAGS, removeBlocks } from '../sable-core/tags.js';
+
 export const ALT_PROMPT_KEY = 'sable_trackers_altturn';
 export const ALT_MAX_TOKENS = 2048;
 export const MAX_REPLY_CHARS = 12000;
 export const MAX_DIGEST_CHARS = 900;
 
 // Blocks a preset folds into the reply; the side model should read the story, not these.
-const SERVICE_BLOCKS = ['details', 'checklist', 'think', 'thinking', 'plan', 'style', 'script', 'sable_secrets'];
+const SERVICE_BLOCKS = [...HELPER_TAGS, 'style', 'script'];
 
 /** Reply text as the side model should see it: service blocks and markup removed, length capped. */
 export function cleanReply(text) {
-  let result = String(text ?? '');
-  for (const tag of SERVICE_BLOCKS) result = result.replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?</${tag}>`, 'gi'), '');
-  result = result.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  const result = removeBlocks(text, SERVICE_BLOCKS).replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim();
   return result.length > MAX_REPLY_CHARS ? result.slice(0, MAX_REPLY_CHARS) : result;
 }
 

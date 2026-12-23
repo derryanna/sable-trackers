@@ -1,6 +1,7 @@
 import { seedFromLegacy } from './legacy.js';
 import { SECTIONS, getSections, bondScales } from './sections.js';
 import { cleanMessage } from './clean.js';
+import { answerText, askModel, listProfiles, profileProblem } from '../sable-core/model.js';
 import { roll } from './packs/dice.js';
 import { getPacks } from './packs/index.js';
 import { buildPrompt } from './prompt.js';
@@ -25,16 +26,12 @@ const characterMessage = message => message && !message.is_user && !message.is_s
 const isStats = section => !!section?.custom && section.shape === 'stats';
 // The selected side-model profile (SPEC §27): null when usable, else the i18n key of the problem.
 export function profileIssue(ctx, settings) {
-  const profile = ctx.extensionSettings.connectionManager?.profiles?.find(p => p.id === settings.profileId);
-  return !settings.profileId || !profile ? 'profileRequired' : profile.mode !== 'cc' ? 'profileUnsupported' : null;
+  return { none: 'profileRequired', missing: 'profileRequired', notChat: 'profileUnsupported' }[profileProblem(ctx, settings.profileId)] ?? null;
 }
 // What a request was made for: chat, message, swipe and the text the side model sees. Markup does not count, so a
 // picture extension that writes the finished picture's path into the message does not throw the answer away (SPEC §39).
 const fingerprintOf = (ctx, mesId) => JSON.stringify([ctx.getCurrentChatId(), mesId, ctx.chat[mesId]?.swipe_id ?? 0, cleanMessage(ctx.chat[mesId]?.mes)]);
 const isGroup = ctx => ctx.groupId !== undefined && ctx.groupId !== null && ctx.groupId !== '';
-// A request error that looks like the endpoint refusing the reasoning parameters (SPEC §31).
-export const isParameterRejection = error => error?.name !== 'AbortError' && (Number(error?.status) === 400
-  || /unsupported parameter|invalid request for this model|reasoning/i.test(String(error?.message ?? error ?? '')));
 
 /** Tells the owner of an external section to look at `usesExternal` again (SPEC §40). */
 export function announceExternal() {
@@ -81,7 +78,7 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
       canSeedLegacy: !store.ring.length && !!seedFromLegacy(ctx.chat),
       // Connection Manager profiles for the hint's select (the settings control uses the same source and filter).
       profileIssue: profileIssue(ctx, settings),
-      profiles: (ctx.extensionSettings.connectionManager?.profiles ?? []).map(p => ({ id: p.id, name: p.name ?? p.id, cc: p.mode === 'cc' })),
+      profiles: listProfiles(ctx),
       // The drawer's import banner (SPEC §28) is dismissed per chat.
       legacyBannerHidden: store.legacyBannerHidden === true,
       external: external ? { banlist: external } : {},
@@ -254,22 +251,17 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
       request.record = record;
       active = request;
       publish();
-      const send = payload => ctx.ConnectionManagerRequestService.sendRequest(settings.profileId, built.messages, settings.maxTokens,
-        { stream: false, extractData: true, includePreset: false, signal: request.controller.signal }, payload);
-      const payload = noReasoning.has(settings.profileId) ? {} : reasoningPayload(settings);
-      let result;
-      try {
-        result = await send(payload);
-      } catch (error) {
+      const result = await askModel(ctx, { profileId: settings.profileId, messages: built.messages, maxTokens: settings.maxTokens,
+        controller: request.controller, payload: noReasoning.has(settings.profileId) ? {} : reasoningPayload(settings),
+        mayRetry: ownsRequest,
         // One retry without the reasoning payload; a second failure falls through to the error handling below.
-        if (!Object.keys(payload).length || !ownsRequest() || !isParameterRejection(error)) throw error;
-        noReasoning.add(settings.profileId);
-        entry.retried = 'no-reasoning';
-        entry.warnings = [t('reasoningRejected', settings.language)];
-        try { console.warn('Sable Trackers: reasoning parameters rejected, retrying without them', error); } catch {}
-        result = await send({});
-      }
-      entry.response = typeof result === 'string' ? result : result?.content ?? '';
+        onRejected: error => {
+          noReasoning.add(settings.profileId);
+          entry.retried = 'no-reasoning';
+          entry.warnings = [t('reasoningRejected', settings.language)];
+          try { console.warn('Sable Trackers: reasoning parameters rejected, retrying without them', error); } catch {}
+        } });
+      entry.response = answerText(result);
       entry.outChars = entry.response.length;
       if (!ownsRequest()) { record('dropped'); publish(); return; }
       const current = loadStore(getContext());

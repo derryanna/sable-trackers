@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFakeST } from './fakes/st.mjs';
-import { createRuntime, isParameterRejection } from '../src/run.js';
+import { createRuntime } from '../src/run.js';
+import { isParameterRejection } from '../sable-core/model.js';
 import { DEFAULTS, normalizeSettings } from '../src/settings.js';
 import { outputProblem, parseStateOutput } from '../src/parse.js';
 import { t as label } from '../src/i18n.js';
