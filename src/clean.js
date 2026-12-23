@@ -6,6 +6,8 @@ export function cleanMessage(value) {
   text = text.replace(new RegExp(`<(${BLOCK_NAMES})\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>`, 'gi'), ' ');
   // An unclosed helper block owns the remainder of the message.
   text = text.replace(new RegExp(`<(?:${BLOCK_NAMES})\\b[^>]*>[\\s\\S]*$`, 'gi'), ' ');
+  // Picture tags first, quotes respected: their instruction may hold a «>», and the rest of the tag would stay as text.
+  text = text.replace(/<(?:img|video)\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi, ' ').replace(/\[IMG:GEN:\{[\s\S]*?\}\]/g, ' ');
   text = text.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ');
   text = text.replace(/<[^>]*>/g, ' ');
   return text.replace(/\s+/g, ' ').trim();

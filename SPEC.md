@@ -1872,3 +1872,31 @@ for the «Что передали модели» popup only and is gone on reloa
 the helper messages, the insert text, marks set / read / pruned, and the
 UI run against a fake SillyTavern (insert set before the swipe and cleared
 after, mark stored, abort, guards, off state).
+
+## 39. A picture that finishes during the request
+
+A picture extension writes the finished picture's path into `message.mes`.
+The side model never sees markup, so its answer still fits: a request is
+tied to the chat, the message, the swipe and the **cleaned** text
+(`cleanMessage`), not to the raw one. A change of the text itself still
+drops the answer. `cleanMessage` removes `<img>` / `<video>` tags with
+quotes respected, since the instruction inside may hold a «>».
+
+## 40. A ban list from another extension
+
+`index.js` exposes `globalThis.sableTrackers = { version: 1,
+setExternalSection(id, value, { source }), usesExternal(id) }`.
+
+- `setExternalSection('banlist', [{ pattern, example }], { source: 'echo' })`
+  puts that list in place of the side model's: in the digest and on the
+  card (without the pencil, with a line saying where it is from). The side
+  model is not asked for the section meanwhile. `[]` gives it back. Only
+  `banlist` is accepted; other ids return false. Memory only, never saved.
+- `usesExternal('banlist')` says whether every pattern of the list is in the
+  prompt right now. It is false when the section is not on «inject», the
+  trackers are off, the state is too old to inject (§32) or the digest was
+  cut. The owner must keep its own prompt then, so that no ban is lost.
+- The event `sable-trackers:external` on `document` fires when that answer
+  changes, and once at start.
+
+**Tests** for §39 and §40: `test/external.test.mjs`.

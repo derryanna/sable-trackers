@@ -1352,12 +1352,15 @@ export function createDrawer(runtime, { document = globalThis.document, onSettin
           chips.append(chip);
         }
         body.append(chips);
+        if (view.external?.banlist) body.append(node('p', 'why', label('external.banlist')));
         break;
       }
     }
   }
 
   const sectionTitle = section => (section.custom ? section.title : label(section.title));
+  // A ban list handed over by Sable Echo stands in for the side model's (SPEC §40).
+  const shownState = () => (view.external?.banlist ? { ...view.entry?.state, banlist: view.external.banlist.value } : view.entry?.state ?? {});
   const cardState = id => {
     const mode = view.modes[id];
     return { mode, folded: mode === 'off' || !!view.settings.folded[id] };
@@ -1435,6 +1438,8 @@ export function createDrawer(runtime, { document = globalThis.document, onSettin
     edit.setAttribute('aria-label', `${label('edit')}: ${name}`);
     edit.setAttribute('aria-pressed', String(editors.has(id)));
     edit.dataset.control = 'edit';
+    // A list from outside is edited where it comes from.
+    edit.hidden = id === 'banlist' && !!view.external?.banlist;
     footer.append(edit);
     if (!section.pack) {
       const wrap = node('div', 'mode-wrap'), move = button('', 'folders.move', () => openFolderMenu(id, move, wrap), 'edit');
@@ -1453,7 +1458,7 @@ export function createDrawer(runtime, { document = globalThis.document, onSettin
     const body = node('div', 'card-body'); body.id = `st-sable-body-${id}`; body.hidden = folded;
     const editor = editors.get(id);
     if (editor) { body.append(editor.element); editor.card = card; }
-    else if (mode !== 'off') renderBody(section, body, view.entry?.state ?? {});
+    else if (mode !== 'off') renderBody(section, body, shownState());
     if (!body.childNodes.length) body.append(node('span', 'empty', '—'));
     card.append(buildHeader(section), body, buildFooter(section));
     return card;
@@ -1464,7 +1469,7 @@ export function createDrawer(runtime, { document = globalThis.document, onSettin
     refreshCard(card, section);
     const body = card.querySelector('.st-sable-card-body');
     if (cardState(section.id).mode === 'off') { body.replaceChildren(node('span', 'empty', '—')); return false; }
-    return renderBody(section, body, view.entry?.state ?? {});
+    return renderBody(section, body, shownState());
   }
   function refreshCard(card, section) {
     const { mode, folded } = cardState(section.id);

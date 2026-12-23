@@ -1,5 +1,6 @@
 import { seedFromLegacy } from './legacy.js';
-import { getSections, bondScales } from './sections.js';
+import { SECTIONS, getSections, bondScales } from './sections.js';
+import { cleanMessage } from './clean.js';
 import { roll } from './packs/dice.js';
 import { getPacks } from './packs/index.js';
 import { buildPrompt } from './prompt.js';
@@ -27,10 +28,19 @@ export function profileIssue(ctx, settings) {
   const profile = ctx.extensionSettings.connectionManager?.profiles?.find(p => p.id === settings.profileId);
   return !settings.profileId || !profile ? 'profileRequired' : profile.mode !== 'cc' ? 'profileUnsupported' : null;
 }
+// What a request was made for: chat, message, swipe and the text the side model sees. Markup does not count, so a
+// picture extension that writes the finished picture's path into the message does not throw the answer away (SPEC §39).
+const fingerprintOf = (ctx, mesId) => JSON.stringify([ctx.getCurrentChatId(), mesId, ctx.chat[mesId]?.swipe_id ?? 0, cleanMessage(ctx.chat[mesId]?.mes)]);
 const isGroup = ctx => ctx.groupId !== undefined && ctx.groupId !== null && ctx.groupId !== '';
 // A request error that looks like the endpoint refusing the reasoning parameters (SPEC §31).
 export const isParameterRejection = error => error?.name !== 'AbortError' && (Number(error?.status) === 400
   || /unsupported parameter|invalid request for this model|reasoning/i.test(String(error?.message ?? error ?? '')));
+
+/** Tells the owner of an external section to look at `usesExternal` again (SPEC §40). */
+export function announceExternal() {
+  if (typeof globalThis.document?.dispatchEvent !== 'function' || typeof globalThis.CustomEvent !== 'function') return;
+  globalThis.document.dispatchEvent(new globalThis.CustomEvent('sable-trackers:external'));
+}
 
 /** Runtime shared by event wiring and future UI. No browser globals at import time. */
 export function createRuntime(getContext = () => globalThis.SillyTavern.getContext(), { random = () => globalThis.crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32 } = {}) {
@@ -43,6 +53,8 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
   let notebookGeneration;
   // The last notebook prompt set (text, depth, role), so publish() skips the call when nothing changed (SPEC §36).
   let secretsSent;
+  // The ban list another extension hands over (SPEC §40), in memory only; `externalUsed`: it is in the prompt now.
+  let external = null, externalUsed = false;
   const listeners = new Set();
   const bindings = [];
   const cancel = () => { if (active) { active.record?.('dropped'); active.controller.abort(); active = undefined; publish(); } };
@@ -72,17 +84,19 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
       profiles: (ctx.extensionSettings.connectionManager?.profiles ?? []).map(p => ({ id: p.id, name: p.name ?? p.id, cc: p.mode === 'cc' })),
       // The drawer's import banner (SPEC §28) is dismissed per chat.
       legacyBannerHidden: store.legacyBannerHidden === true,
+      external: external ? { banlist: external } : {},
       name1: ctx.name1, name2: ctx.name2 };
   }
 
   function injection(view, ctx) {
     const sections = getSections(view.settings, enabledPacks(view.store, view.settings));
-    const hasState = sections.some(s => view.injectedEntry?.state[s.id] !== undefined && view.modes[s.id] === 'inject');
+    const state = external ? { ...view.injectedEntry?.state, banlist: external.value } : view.injectedEntry?.state;
+    const hasState = sections.some(s => state?.[s.id] !== undefined && view.modes[s.id] === 'inject');
     const rollArmed = armed !== null && armed === view.store.roll?.consumedBy;
     // Too far behind the chat: nothing at all, the model reads the messages instead (SPEC §32).
     if (view.lag > MAX_INJECT_LAG) return '';
     return view.settings.enabled && !isGroup(ctx) && (hasState || (view.store.roll && (view.store.roll.consumedAt == null || rollArmed)))
-      ? buildDigest(view.injectedEntry?.state, view.modes, { sections, language: view.settings.language,
+      ? buildDigest(state, view.modes, { sections, language: view.settings.language,
         order: view.settings.order, userName: ctx.name1, roll: view.store.roll, rollArmed,
         lag: view.lag, asOf: view.injectedEntry?.mesId }) : '';
   }
@@ -101,9 +115,26 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
     const notebook = JSON.stringify([secretsText(view, ctx), view.settings.depth, role]);
     if (notebook !== secretsSent) { secretsSent = notebook; ctx.setExtensionPrompt('sable_trackers_secrets', JSON.parse(notebook)[0], 1, view.settings.depth, false, role); }
     ctx.setExtensionPrompt('sable_trackers', text, 1, view.settings.depth, false, role);
+    // Whole patterns only: a digest cut at its size limit may have lost some, and then the owner keeps its own prompt.
+    const plain = value => value.replace(/\s+/g, ' ').trim();
+    const used = !!external && view.modes.banlist === 'inject' && external.value.every(item => plain(text).includes(plain(item.pattern)));
+    if (used !== externalUsed) { externalUsed = used; announceExternal(); }
     for (const listener of listeners) listener(view);
     return view;
   }
+
+  /** Another extension's ban list instead of the side model's (SPEC §40); an empty list gives the section back.
+   *  Returns false when the section or the value is not accepted. Not saved: the owner sends it again after a reload. */
+  function setExternalSection(id, value, { source = '' } = {}) {
+    if (id !== 'banlist' || !Array.isArray(value)) return false;
+    const cleaned = sanitizeEdit(SECTIONS.find(s => s.id === id), value);
+    if (!cleaned) return false;
+    const next = cleaned.length ? { source: String(source), value: cleaned } : null;
+    if (JSON.stringify(next) !== JSON.stringify(external)) { external = next; publish(); }
+    return true;
+  }
+  /** Whether that list is in the main model's prompt right now; `sable-trackers:external` on document says it changed. */
+  const usesExternal = id => id === 'banlist' && externalUsed;
 
   function warn(key, settings) {
     if (warnedProfile) return;
@@ -120,8 +151,8 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
 
   function run(mesId, options = {}) {
     try {
-      const ctx = getContext(), message = ctx.chat[mesId];
-      const fingerprint = JSON.stringify([ctx.getCurrentChatId(), mesId, message?.swipe_id ?? 0, message?.mes]);
+      const ctx = getContext();
+      const fingerprint = fingerprintOf(ctx, mesId);
       if (active?.fingerprint === fingerprint) return active.promise;
       // Make the shared promise available even to subscribers notified at request start.
       let finish;
@@ -143,7 +174,8 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
     const sections = getSections(settings, packIds);
     const counters = Object.fromEntries(sections.map(s => [s.id, (base?.turnsSince?.[s.id] ?? 0) + elapsed]));
     const modes = effectiveModes(settings, data);
-    const dueSections = sections.filter(s => modes[s.id] !== 'off'
+    // A ban list from outside is not asked for as well.
+    const dueSections = sections.filter(s => modes[s.id] !== 'off' && !(external && s.id === 'banlist')
       && (force || s.id === 'dossiers' || counters[s.id] >= Math.max(1, s.custom && !s.pack ? s.period : settings.sections[s.id].period))).map(s => s.id);
     const built = buildPrompt({ settings: { ...settings, language: settings.language === 'en' ? 'English' : 'Russian' },
       sections, packs: getPacks(settings).filter(p => packIds.includes(p.id)), modes, dueSections, previousState: base?.state ?? {},
@@ -179,9 +211,9 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
     const settle = () => { if (request && active === request) active = undefined; publish(); };
     const stillCurrent = () => ownsRequest() && getContext().chat[mesId] === message
       && (message.swipe_id ?? 0) === swipeId
-      && JSON.stringify([request.chatId, mesId, swipeId, message.mes]) === request.fingerprint;
+      && fingerprintOf(getContext(), mesId) === request.fingerprint;
     try {
-      const fingerprint = JSON.stringify([ctx.getCurrentChatId(), mesId, swipeId, message.mes]);
+      const fingerprint = fingerprintOf(ctx, mesId);
       if (!force && fingerprint === lastFingerprint) return;
       cancel();
       const issue = profileIssue(ctx, settings);
@@ -299,7 +331,7 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
     const entry = findEntry(data, mesId, ctx.chat[mesId]?.swipe_id ?? 0);
     restoreCounters(data, entry ?? currentEntry(data, ctx.chat, mesId));
     // Cached swipes need no side-model request when MESSAGE_RECEIVED follows.
-    if (entry && !entry.stale) lastFingerprint = JSON.stringify([ctx.getCurrentChatId(), mesId, entry.swipeId, ctx.chat[mesId].mes]);
+    if (entry && !entry.stale) lastFingerprint = fingerprintOf(ctx, mesId);
     publish();
     return saveStore(ctx);
   }
@@ -606,7 +638,7 @@ export function createRuntime(getContext = () => globalThis.SillyTavern.getConte
   return { start, run, refresh: () => run(lastCharacterId(getContext()), { force: true }),
     idle: () => active?.promise ?? Promise.resolve(),
     preview, clearLog() { log = []; publish(); },
-    snapshot, publish, updateSettings, setMode, setPackMode, setFolderMode, setSectionsMode, setPack, seedLegacy, hideLegacyBanner, editState, editSections, rollDice, installSecretsRegex,
+    snapshot, publish, setExternalSection, usesExternal, updateSettings, setMode, setPackMode, setFolderMode, setSectionsMode, setPack, seedLegacy, hideLegacyBanner, editState, editSections, rollDice, installSecretsRegex,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     dispose() { cancel(); bindings.splice(0).forEach(remove => remove()); listeners.clear(); },
   };

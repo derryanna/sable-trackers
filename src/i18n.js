@@ -601,3 +601,7 @@ Object.assign(STRINGS.ru, {
   'altTurn.noText': 'В этом ответе нет текста для выжимки.', 'altTurn.empty': 'Вспомогательная модель вернула пустую выжимку.',
   'altTurn.failed': 'Другой ход не получился', 'altTurn.cancel': 'Отменить другой ход',
 });
+
+// SPEC §40: a ban list handed over by another extension.
+Object.assign(STRINGS.en, { 'external.banlist': 'This list comes from Sable Echo; change it there.' });
+Object.assign(STRINGS.ru, { 'external.banlist': 'Этот список пришёл из Sable Echo, менять его нужно там.' });

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.4 — 23 December 2026
+
+### Исправления
+
+**Картинка больше не съедает обновление трекеров.** Если картинка дорисовывалась раньше, чем приходил ответ вспомогательной модели, трекеры считали сообщение изменённым и выбрасывали ответ.
+
+**Список запретов из Sable Echo.** Трекеры теперь умеют принимать его вместо своего. Включается в настройках Echo (нужна версия 0.5.3 или новее).
+
+### Fixes
+
+**A picture no longer eats a tracker update.** When a picture finished before the side model answered, the trackers took the message for a changed one and threw the answer away.
+
+**The ban list from Sable Echo.** The trackers can now take it in place of their own. Switch it on in Echo's settings (version 0.5.3 or newer).
+
 ## 0.7.3 — 23 December 2026
 
 Для вас ничего не меняется. Мелкие общие части (проверка и сжатие фоновой картинки, цвет текста, файл темы, скачивание файла) теперь берутся из общего ядра расширений Sable: исправление делается один раз для всех. Настройки, темы и чаты остаются прежними.
