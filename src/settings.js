@@ -1,3 +1,4 @@
+import { createImageCheck } from '../sable-core/picture.js';
 import { SECTIONS, SECTION_ORDER, getSections, getAllSections, normalizeBondScales, normalizeCustomSections } from './sections.js';
 import { BUILTIN_PACKS, getPacks, normalizePacks } from './packs/index.js';
 import { normalizeFolders } from './folders.js';
@@ -174,21 +175,9 @@ export function normalizeVisual(value, settings = {}) {
   return result;
 }
 
-const DATA_IMAGE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
-// No quotes, parentheses, backslashes, angle brackets or whitespace: the URL goes into CSS url("…").
-const HTTP_IMAGE = /^https?:\/\/[^\s"'()\\<>]+$/i;
-let lastImage;
 /** A background image URL that is safe inside CSS url("…"): a base64 png/jpeg/webp data URL or an http(s) URL,
  *  at most BG_IMAGE_MAX_LENGTH characters; anything else is null. */
-export function normalizeBgImage(value) {
-  if (typeof value !== 'string') return null;
-  // One-entry memo: previews re-normalise the same (possibly large) data URL on every slider tick.
-  if (value === lastImage) return value;
-  const url = value.trim();
-  if (!url || url.length > BG_IMAGE_MAX_LENGTH || !(DATA_IMAGE.test(url) || HTTP_IMAGE.test(url))) return null;
-  if (url === value) lastImage = value;
-  return url;
-}
+export const normalizeBgImage = createImageCheck({ maxLength: BG_IMAGE_MAX_LENGTH });
 
 /** '#rrggbb' (lower case) from '#rrggbb' or '#rgb'; anything else is null. */
 export function normalizeHex(value) {

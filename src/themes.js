@@ -1,9 +1,11 @@
+import { readTheme, writeTheme } from '../sable-core/theme.js';
 import { VISUAL_DEFAULTS, normalizeVisual } from './settings.js';
+
+export { fitWithin } from '../sable-core/picture.js';
 
 // Themes (SPEC §12): a theme is the whole `visual` object. Pure helpers, no browser globals.
 
 export const THEME_FILE = 'sable-theme.json';
-export const THEME_FORMAT = 'sable-theme';
 
 // Personal choices a preset leaves alone: the background image, reading size, phone width, the effects level and the fx set.
 export const PRESET_KEEPS = Object.freeze(['bgImage', 'bgDim', 'bgFit', 'effects', 'fx', 'fontSize', 'widthVw', 'cardColors']);
@@ -34,30 +36,16 @@ export function presetOf(visual) {
 }
 
 /** Theme file text: a format tag plus the normalised visual object, background data URL included. */
-export function exportTheme(visual) {
-  return `${JSON.stringify({ format: THEME_FORMAT, version: 1, visual: normalizeVisual(visual) }, null, 2)}\n`;
-}
-
-const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
+export const exportTheme = visual => writeTheme(normalizeVisual(visual));
 
 /** Normalised visual object from theme file text (a wrapped export or a bare visual object), or null
  *  when the text is not JSON or has no visual key at all. Unknown keys are dropped, bad values fall back. */
 export function parseTheme(text) {
-  let data;
-  const source = String(text ?? '');
-  try { data = JSON.parse(source.charCodeAt(0) === 0xfeff ? source.slice(1) : source); } catch { return null; }
-  const visual = isObject(data) && isObject(data.visual) ? data.visual : data;
-  if (!isObject(visual) || !Object.keys(visual).some(key => Object.hasOwn(VISUAL_DEFAULTS, key))) return null;
-  return normalizeVisual(visual);
+  const visual = readTheme(text, Object.keys(VISUAL_DEFAULTS));
+  return visual && normalizeVisual(visual);
 }
 
 // Background images from a file: long side at most BG_MAX_SIDE px, JPEG at BG_QUALITY, refused above BG_MAX_STORED characters.
 export const BG_MAX_SIDE = 1280;
 export const BG_QUALITY = 0.82;
 export const BG_MAX_STORED = 600 * 1024;
-
-/** Size that fits within max × max with the same aspect ratio; never upscales, never below 1 px. */
-export function fitWithin(width, height, max = BG_MAX_SIDE) {
-  const scale = Math.min(1, max / Math.max(width, height, 1));
-  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
-}

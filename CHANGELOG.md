@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3 — 23 December 2026
+
+Для вас ничего не меняется. Мелкие общие части (проверка и сжатие фоновой картинки, цвет текста, файл темы, скачивание файла) теперь берутся из общего ядра расширений Sable: исправление делается один раз для всех. Настройки, темы и чаты остаются прежними.
+
+Nothing changes for you. Small common parts (checking and shrinking the background picture, text colour, the theme file, file downloads) now come from the shared core of the Sable extensions, so a fix is made once for all of them. Settings, themes and chats stay as they are.
+
 ## 0.7.2 — 22 December 2026
 
 ### Исправления

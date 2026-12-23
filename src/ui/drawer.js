@@ -1,3 +1,4 @@
+import { hexToRgb as hexRgb, inkFor } from '../../sable-core/colour.js';
 import { getSections, groupedOrder, bondScales } from '../sections.js';
 import { dropIndex, moveToFolder, planDrop, slotFor } from '../folders.js';
 import { newCustomId } from './settings.js';
@@ -52,24 +53,8 @@ export const SECTION_ICONS = Object.freeze({
 /** A signed scale value as text (SPEC §22): «+65», «−40» (a true minus sign), «0». */
 export const signedNumber = number => (number > 0 ? `+${number}` : number < 0 ? `−${Math.abs(number)}` : '0');
 
+export { inkFor, luminance } from '../../sable-core/colour.js';
 const BLACK = '0,0,0', WHITE = '255,255,255';
-const hexRgb = hex => [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16));
-
-/** WCAG 2 relative luminance of '#rrggbb' (sRGB linearisation threshold 0.04045). */
-export function luminance(hex) {
-  const [r, g, b] = hexRgb(hex).map(value => {
-    const channel = value / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/** Ink ('r,g,b') for text and overlays on a colour: black or white, whichever has the higher WCAG
- *  contrast ratio. The crossover is at luminance ≈ 0.179, so pastel light-theme colours get black. */
-export function inkFor(hex) {
-  const light = luminance(hex);
-  return (light + 0.05) / 0.05 >= 1.05 / (light + 0.05) ? BLACK : WHITE;
-}
 
 /** Colour variables for the visual settings; null means "remove", so style.css uses its dark-glass fallback. */
 export function visualColors(visual) {

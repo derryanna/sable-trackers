@@ -1,8 +1,10 @@
+import { encodeImageFile as encodePicture } from '../../sable-core/picture.js';
+import { downloadFile } from '../../sable-core/file.js';
 import { BOND_SCALES, BOND_SCALE_KEY, MAX_CUSTOM_SCALES, getAllSections, getSections, orderedSectionIds } from '../sections.js';
 import { COMMON_RULES, getPromptTexts } from '../prompt.js';
 import { t } from '../i18n.js';
 import { FX_DEFAULTS, FX_RANGES, FX_SPEEDS, GROUP_IDS, LAYOUTS, REASONING_LEVELS, ROLES, VISUAL_CHOICES, VISUAL_DEFAULTS, VISUAL_RANGES, normalizeBgImage, normalizeVisual } from '../settings.js';
-import { BG_MAX_STORED, BG_QUALITY, PRESET_IDS, THEME_FILE, applyPreset, exportTheme, fitWithin, parseTheme, presetOf } from '../themes.js';
+import { BG_MAX_SIDE, BG_MAX_STORED, BG_QUALITY, PRESET_IDS, THEME_FILE, applyPreset, exportTheme, parseTheme, presetOf } from '../themes.js';
 import { BUILTIN_PACKS, packScopeOf } from '../packs/index.js';
 import { copyPack, exportPack, importPack } from '../packs/io.js';
 import { applyVisual, createUndoPill, glyphNode, inkFor, packTitle, sectionGlyph } from './drawer.js';
@@ -18,21 +20,9 @@ const RANGE_UNITS = { blur: 'px', fontSize: 'px', widthVw: 'vw', radius: 'px' };
 const formatVisual = (key, value) => (PERCENT_KEYS.has(key) ? `${Math.round(value * 100)}%` : `${value}${RANGE_UNITS[key] ?? ''}`);
 const URL_PLACEHOLDER = 'https://…';
 
-/** Browser only: decodes an image file, shrinks its long side to 1280 px and returns a JPEG data URL. */
-export async function encodeImageFile(file, { document = globalThis.document, fill = '#0e0e12' } = {}) {
-  const bitmap = await document.defaultView.createImageBitmap(file);
-  try {
-    const { width, height } = fitWithin(bitmap.width, bitmap.height);
-    const canvas = document.createElement('canvas');
-    canvas.width = width; canvas.height = height;
-    const context = canvas.getContext('2d');
-    // JPEG has no alpha: transparent parts take the panel colour instead of black.
-    context.fillStyle = fill; context.fillRect(0, 0, width, height);
-    context.imageSmoothingQuality = 'high';
-    context.drawImage(bitmap, 0, 0, width, height);
-    return canvas.toDataURL('image/jpeg', BG_QUALITY);
-  } finally { bitmap.close?.(); }
-}
+/** Browser only: decodes an image file, shrinks its long side to BG_MAX_SIDE px and returns a JPEG data URL. */
+export const encodeImageFile = (file, { document = globalThis.document, fill = '#0e0e12' } = {}) =>
+  encodePicture(file, { document, fill, steps: [[BG_MAX_SIDE, BG_QUALITY]] });
 
 /** 'c_' + 8 hex (custom blocks, SPEC §11) or 'p_' + 8 hex (user packs, SPEC §15), unique among the given ids. */
 export function newCustomId(taken = new Set(), random = globalThis.crypto, prefix = 'c_') {
@@ -520,13 +510,7 @@ export function createSettings(runtime, { document = globalThis.document,
     if (typeof toast?.[type] === 'function') toast[type](message); else console.warn(message);
   };
   // A file download through a temporary link; the theme, the log and pack exports share it.
-  function download(name, text) {
-    const win = document.defaultView;
-    const url = win.URL.createObjectURL(new win.Blob([text], { type: 'application/json' }));
-    const link = node('a'); link.href = url; link.download = name; link.hidden = true;
-    document.body.append(link); link.click(); link.remove();
-    win.setTimeout(() => win.URL.revokeObjectURL(url), 1000);
-  }
+  const download = (name, text) => downloadFile(document, name, text);
   function preview(key, value) {
     const visual = visualWith(key, value);
     visualOutputs.get(key).textContent = key === 'accent' ? visual.accent : formatVisual(key, visual[key]);

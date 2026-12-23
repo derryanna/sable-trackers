@@ -39,6 +39,7 @@ src/
   settings.js   defaults + load/save   store.js   chat_metadata ring
   run.js        generation glue        ui/drawer.js  ui/panel.js  ui/settings.js
   i18n.js       ru (default) + en labels
+sable-core/      shared helpers, a copy from the sable-core repository: never edit here (a test checks)
 test/            node:test files, *.test.mjs
 fixtures/        synthetic states and chats (no real RP content)
 docs/            reference material (read-only)
@@ -48,7 +49,7 @@ docs/            reference material (read-only)
 
 - Tests: `npm test` (= `node --test "test/**/*.test.mjs"`). Node 20+, no network needed.
   Every pure module gets tests; the glue and UI get tests with light fakes
-  (`test/fakes/st.mjs` fakes `SillyTavern.getContext()`). If you need a DOM,
+  (`test/fakes/st.mjs` fakes `SillyTavern.getContext()`; it comes from `sable-core/`). If you need a DOM,
   add `jsdom` as a devDependency only.
 - All model output is untrusted text: escape before inserting into the DOM
   (`textContent` or an `escapeHtml` helper). No `eval`, no `innerHTML` with raw values.
